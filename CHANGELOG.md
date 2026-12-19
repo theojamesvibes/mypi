@@ -8,7 +8,47 @@ All notable changes to MyPi are documented here.
 
 ---
 
-## [2.8.9] — 2026-12-19
+## [2.8.10] — 2026-12-19
+
+Replaces 2.8.9, which was withdrawn the day it was released.
+
+### Fixed
+
+- **The 2.8.9 upgrade could keep MyPi down for hours.** 2.8.9 converted the
+  stored reply times with one `UPDATE` over the whole query log, inside the
+  start-up migration, so MyPi did not start (and collected nothing) until it
+  finished. On a 24.5-million-row query log (5 GB of rows, 6 GB of indexes,
+  Postgres at its default 128 MB `shared_buffers`) it was under 7 % done
+  after 38 minutes and was cancelled; nothing was lost, the update rolls
+  back as a whole.
+  2.8.10 rewrites no stored row. Migration `0019` now renames the old
+  column, which holds seconds, to `reply_time_s_legacy` and adds an empty
+  `reply_time_ms` for the milliseconds stored from now on; both are
+  catalog-only changes whose duration does not depend on the table size.
+  The API reads `COALESCE(reply_time_ms, reply_time_s_legacy * 1000)`, so old
+  and new rows show and sort correctly together. The legacy column empties
+  out as rows pass `DATA_RETENTION_DAYS`.
+- A database that did complete the 2.8.9 migration is handled too: it is
+  already converted, skips the new `0019`, and `0020` only adds the (empty)
+  legacy column.
+
+### Upgrade notes
+
+- Measured before release on a copy-sized test database - see the release
+  notes for the figures.
+- Anything that reads the `query_logs` table directly (not through MyPi's
+  API) must read reply time as
+  `COALESCE(reply_time_ms, reply_time_s_legacy * 1000)`.
+- Going back to 2.8.8 or older after this upgrade needs
+  `alembic downgrade 0018` first.
+
+---
+
+## [2.8.9] — 2026-12-19 — withdrawn
+
+**Withdrawn: do not deploy. Use 2.8.10**, which contains everything below
+with a different migration (see above). The release, its tag and its image
+were removed.
 
 Review against Pi-hole **FTL 6.9 / Core 6.6 / Web 6.6.1** (and FTL 6.8,
 Core 6.5 before them), plus a batched dependency sweep.
@@ -20,10 +60,9 @@ Core 6.5 before them), plus a batched dependency sweep.
   value never changed). MyPi stored it unconverted in `reply_time_ms`, so the
   "Reply (ms)" column of the query log, and the reply time in the iOS app,
   read `0.0` for a 19 ms reply. The collector now converts to milliseconds
-  on ingest, and migration `0019` converts the rows already stored.
-  **Upgrade note:** that migration rewrites the stored query log once, so
-  the first start after the upgrade can take a minute or two on a large
-  database before the web UI answers.
+  on ingest. (2.8.9 also converted the rows already stored, in a start-up
+  migration that proved far too slow on a large query log - the reason this
+  version was withdrawn; 2.8.10 handles old rows without rewriting them.)
 - **Deny-list blocks were counted as permitted.** The list of statuses
   MyPi treats as blocked still used Pi-hole v5 names (`BLACKLIST`,
   `BLACKLIST_CNAME`, `EXTERNAL_BLOCKED_NXDOMAIN`) that FTL v6 never sends.

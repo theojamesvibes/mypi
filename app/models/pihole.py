@@ -20,6 +20,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.types import TypeDecorator
 
 from app.database import Base
@@ -176,13 +177,35 @@ class QueryLog(Base):
     domain: Mapped[str | None] = mapped_column(String(253), nullable=True)
     status: Mapped[str | None] = mapped_column(String(32), nullable=True)
     reply_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # Reply time in milliseconds, written by 2.8.9 and later.
     reply_time_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Rows stored before 2.8.10 hold Pi-hole's raw value here, in SECONDS (the
+    # column was called reply_time_ms then and never converted). Migration 0019
+    # renames instead of rewriting - the table is far too big to rewrite at
+    # start-up - so read reply times through `reply_ms` / `reply_ms_expr`,
+    # never from either column alone. Never written by current code; empties
+    # out as old rows pass DATA_RETENTION_DAYS.
+    reply_time_s_legacy: Mapped[float | None] = mapped_column(Float, nullable=True)
     # Pi-hole's id for the list that blocked this query (adlist for gravity,
     # else domainlist); NULL when the query wasn't blocked by a list. Resolved
     # to a list name via PiholeList for the "Blocked by list" breakdown.
     list_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     instance: Mapped[PiholeInstance] = relationship("PiholeInstance", back_populates="query_logs")
+
+    @property
+    def reply_ms(self) -> float | None:
+        """Reply time in milliseconds, whichever column the row carries it in."""
+        if self.reply_time_ms is not None:
+            return self.reply_time_ms
+        if self.reply_time_s_legacy is not None:
+            return self.reply_time_s_legacy * 1000.0
+        return None
+
+    @classmethod
+    def reply_ms_expr(cls) -> ColumnElement[float | None]:
+        """SQL twin of `reply_ms`, for ORDER BY / WHERE."""
+        return func.coalesce(cls.reply_time_ms, cls.reply_time_s_legacy * 1000.0)
 
     __table_args__ = (
         Index("ix_querylog_instance_ts", "instance_id", "timestamp"),

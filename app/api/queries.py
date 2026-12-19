@@ -103,7 +103,7 @@ _SORT_COLUMNS = {
     "domain": QueryLog.domain,
     "client": QueryLog.client_name,
     "status": QueryLog.status,
-    "reply_time_ms": QueryLog.reply_time_ms,
+    "reply_time_ms": QueryLog.reply_ms_expr(),
     "query_type": QueryLog.query_type,
 }
 
@@ -186,7 +186,7 @@ async def get_queries(
             domain=log.domain,
             status=log.status,
             reply_type=log.reply_type,
-            reply_time_ms=log.reply_time_ms,
+            reply_time_ms=log.reply_ms,
         )
         for log, inst_name in rows
     ]
@@ -328,7 +328,7 @@ async def get_queries_for_site(
             domain=log.domain,
             status=log.status,
             reply_type=log.reply_type,
-            reply_time_ms=log.reply_time_ms,
+            reply_time_ms=log.reply_ms,
         )
         for log, inst_name in rows
     ]
