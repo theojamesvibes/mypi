@@ -498,3 +498,84 @@ async def test_run_gravity_propagates_other_protocol_errors(
     )
     with pytest.raises(httpx.RemoteProtocolError):
         await client.run_gravity()
+
+
+# ── Pi-hole FTL 6.8 / 6.9 behaviour (2.8.9) ──────────────────────────────────
+
+
+async def test_get_teleporter_403_names_the_app_sudo_remedy(
+    respx_mock, client, caplog,
+):
+    """FTL 6.8+ refuses the export to an app-password session without
+    app_sudo. The bare "403 Forbidden" must become an actionable error."""
+    client._no_auth = True
+    respx_mock.get(f"{PIHOLE}/api/teleporter").respond(
+        403,
+        json={"error": {
+            "key": "forbidden",
+            "message": "Unable to export configuration",
+            "hint": "The current app session is not allowed to export Pi-hole "
+                    "config settings (webserver.api.app_sudo is false)",
+        }},
+    )
+    with caplog.at_level("ERROR"), pytest.raises(RuntimeError) as excinfo:
+        await client.get_teleporter()
+    assert "app_sudo" in str(excinfo.value)
+    assert "export" in str(excinfo.value).lower()
+    assert any("Unable to export configuration" in r.getMessage() for r in caplog.records)
+
+
+async def test_get_teleporter_other_http_errors_propagate(respx_mock, client):
+    client._no_auth = True
+    respx_mock.get(f"{PIHOLE}/api/teleporter").respond(500)
+    with pytest.raises(httpx.HTTPStatusError):
+        await client.get_teleporter()
+
+
+async def test_run_gravity_409_already_running_is_not_an_error(
+    respx_mock, client, caplog,
+):
+    """FTL 6.8+ answers 409 while a gravity run is in progress."""
+    client._no_auth = True
+    respx_mock.post(f"{PIHOLE}/api/action/gravity").respond(
+        409,
+        json={"error": {"key": "gravity_running",
+                        "message": "Gravity is already running", "hint": None}},
+    )
+    with caplog.at_level("INFO"):
+        await client.run_gravity()  # must NOT raise
+    assert any("already in progress" in r.getMessage() for r in caplog.records)
+
+
+async def test_run_gravity_other_4xx_still_raises(respx_mock, client):
+    client._no_auth = True
+    respx_mock.post(f"{PIHOLE}/api/action/gravity").respond(400, text="nope")
+    with pytest.raises(RuntimeError):
+        await client.run_gravity()
+
+
+async def test_get_queries_converts_reply_time_seconds_to_ms(respx_mock, client):
+    """Pi-hole reports reply.time in seconds; MyPi stores milliseconds."""
+    client._no_auth = True
+
+    def row(qid: str, reply: object) -> dict:
+        return {"id": qid, "time": 1700000000, "type": "A", "domain": "example.com",
+                "client": {"ip": "1.2.3.4", "name": "host"}, "status": "FORWARDED",
+                "reply": reply}
+
+    respx_mock.get(f"{PIHOLE}/api/queries").respond(
+        200,
+        json={"queries": [
+            row("1", {"type": "IP", "time": 0.019}),
+            row("2", {"type": "IP", "time": 0}),
+            row("3", {"type": "IP", "time": -1}),      # legacy "N/A"
+            row("4", {"type": "IP", "time": None}),
+            row("5", {"type": "IP"}),
+            row("6", None),
+            row("7", {"type": "IP", "time": "fast"}),
+        ]},
+    )
+    queries = await client.get_queries()
+    assert len(queries) == 7
+    assert queries[0].reply_time_ms == pytest.approx(19.0)
+    assert [q.reply_time_ms for q in queries[1:]] == [0.0] * 6

@@ -2,7 +2,7 @@
 [![build](https://img.shields.io/github/actions/workflow/status/theojamesvibes/mypi/docker-publish.yml?style=flat-square)](https://github.com/theojamesvibes/mypi/actions)
 [![tests](https://img.shields.io/github/actions/workflow/status/theojamesvibes/mypi/test.yml?style=flat-square&label=tests)](https://github.com/theojamesvibes/mypi/actions/workflows/test.yml)
 [![ui-tests](https://img.shields.io/github/actions/workflow/status/theojamesvibes/mypi/ui-tests.yml?style=flat-square&label=ui-tests)](https://github.com/theojamesvibes/mypi/actions/workflows/ui-tests.yml)
-[![version](https://img.shields.io/badge/version-2.8.8-blue?style=flat-square)](https://github.com/theojamesvibes/mypi)
+[![version](https://img.shields.io/badge/version-2.8.9-blue?style=flat-square)](https://github.com/theojamesvibes/mypi)
 [![platform](https://img.shields.io/badge/platform-linux%2Famd64%20|%20linux%2Farm64-teal?style=flat-square)](https://github.com/theojamesvibes/mypi/pkgs/container/mypi)
 
 > **⚠️ Vibe Code Disclosure**
@@ -380,6 +380,8 @@ Pinning nothing leaves the old behaviour exactly as it was. Unticking *Configura
 The sync schedule (including the pinned keys) and last sync result are stored in the database and survive container restarts. The dashboard displays the last sync time; it turns red if more than 24 hours have elapsed since the last successful sync.
 
 Before broadcasting, MyPi validates the master's exported ZIP (CRC, non-empty members, size floor) so a corrupt export can't fan out to every replica, and it warns in the logs if a replica's Pi-hole FTL **minor version** differs from the master's (the teleporter archive is FTL-versioned, so cross-series imports can be rejected).
+
+**Troubleshooting — teleporter export returns `HTTP 403` (Pi-hole FTL 6.8 and later):** since FTL 6.8 the **master** refuses `GET /api/teleporter` to a session opened with an **application password** unless it has `webserver.api.app_sudo` enabled, because the archive contains the password hashes and the TOTP secret. A master that synced fine before can start failing right after its Pi-hole update; MyPi reports *Teleporter export forbidden* and logs the remedy. The fix is the same as for replicas below: enable `webserver.api.app_sudo` on that Pi-hole, or give MyPi its main web password. In short: with application passwords, **every** Pi-hole in a sync group needs `app_sudo` — the master to export, the replicas to import.
 
 **Troubleshooting — teleporter import returns `HTTP 403`:** Pi-hole v6 forbids `POST /api/teleporter` when the session was opened with an **application password** unless the replica has `webserver.api.app_sudo` enabled. Auth still succeeds, so the symptom is a 403 only on import. Fix it on the affected replica via *Settings → All settings → `webserver.api.app_sudo`* (or `pihole-FTL --config webserver.api.app_sudo true`), or authenticate MyPi with that Pi-hole's main web password instead.
 

@@ -65,6 +65,20 @@ class PiholeVersionInfo:
 AUTH_BACKOFF_SECONDS = settings.auth_backoff_seconds
 
 
+def _reply_seconds_to_ms(value: Any) -> float:
+    """Convert Pi-hole's `reply.time` to milliseconds.
+
+    FTL reports the time until the reply arrived in **seconds** (0 when not
+    available; the API spec said "ms" until it was corrected for FTL 6.8, the
+    value itself never changed). MyPi stores and shows milliseconds.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    if value != value or value < 0:  # NaN, or the legacy "negative if N/A"
+        return 0.0
+    return float(value) * 1000.0
+
+
 class PiholeClient:
     """Talks to a single Pi-hole box over its v6 web API.
 
@@ -339,7 +353,31 @@ class PiholeClient:
 
     async def get_teleporter(self) -> bytes:
         """Export full Pi-hole configuration as a zip archive."""
-        return await self._get_bytes("/api/teleporter")
+        try:
+            return await self._get_bytes("/api/teleporter")
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code != 403:
+                raise
+            # Since FTL 6.8 the export is refused to an *application password*
+            # session unless webserver.api.app_sudo is true: the archive holds
+            # the password hashes and the TOTP secret. Before 6.8 only the
+            # import (on replicas) needed app_sudo, so a master that synced
+            # fine for months starts failing here right after its update.
+            body = (exc.response.text or "").strip()
+            logger.error(
+                "Teleporter export from %s forbidden (HTTP 403). Pi-hole FTL 6.8 "
+                "and later refuse the export to an application-password session "
+                "unless webserver.api.app_sudo is true. Set it on this Pi-hole "
+                "(Settings → All settings → webserver.api.app_sudo, or "
+                "`pihole-FTL --config webserver.api.app_sudo true`), or give MyPi "
+                "its main web password. Pi-hole said: %s",
+                self.base_url, body[:1000] or "<empty body>",
+            )
+            raise RuntimeError(
+                "Teleporter export forbidden (HTTP 403). If this Pi-hole uses an "
+                "application password, set webserver.api.app_sudo=true on it "
+                "(required on the sync master since Pi-hole FTL 6.8)."
+            ) from exc
 
     async def post_teleporter(
         self,
@@ -486,6 +524,15 @@ class PiholeClient:
                     if not await self._reauthenticate(sid_used):
                         raise ConnectionError(f"Re-authentication failed for {self.base_url}")
                     resp = await tmp.post(url, headers=self._headers())
+                if resp.status_code == 409:
+                    # FTL 6.8+: only one gravity run at a time. One is already
+                    # under way (Pi-hole's own schedule, or a click in its UI),
+                    # so the lists are being refreshed anyway - not a failure.
+                    logger.info(
+                        "Gravity on %s: a run is already in progress (HTTP 409), "
+                        "not starting a second one.", self.base_url,
+                    )
+                    return
                 if resp.status_code >= 400:
                     snippet = resp.text[:200]
                     raise RuntimeError(
@@ -573,7 +620,7 @@ class PiholeClient:
                         client_name=client.get("name", ""),
                         status=str(item.get("status", "") or ""),
                         reply_type=reply.get("type", ""),
-                        reply_time_ms=reply.get("time", 0.0),
+                        reply_time_ms=_reply_seconds_to_ms(reply.get("time")),
                         list_id=item.get("list_id"),
                     )
                 )

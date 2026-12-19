@@ -8,6 +8,66 @@ All notable changes to MyPi are documented here.
 
 ---
 
+## [2.8.9] — 2026-12-19
+
+Review against Pi-hole **FTL 6.9 / Core 6.6 / Web 6.6.1** (and FTL 6.8,
+Core 6.5 before them), plus a batched dependency sweep.
+
+### Fixed
+
+- **Reply time was shown in the wrong unit.** Pi-hole reports `reply.time`
+  in seconds (its API spec said "ms" until it was corrected for FTL 6.8; the
+  value never changed). MyPi stored it unconverted in `reply_time_ms`, so the
+  "Reply (ms)" column of the query log, and the reply time in the iOS app,
+  read `0.0` for a 19 ms reply. The collector now converts to milliseconds
+  on ingest, and migration `0019` converts the rows already stored.
+  **Upgrade note:** that migration rewrites the stored query log once, so
+  the first start after the upgrade can take a minute or two on a large
+  database before the web UI answers.
+- **Deny-list blocks were counted as permitted.** The list of statuses
+  MyPi treats as blocked still used Pi-hole v5 names (`BLACKLIST`,
+  `BLACKLIST_CNAME`, `EXTERNAL_BLOCKED_NXDOMAIN`) that FTL v6 never sends.
+  Queries blocked by an exact deny-list entry (`DENYLIST`, `DENYLIST_CNAME`
+  — including domains blocked with MyPi's own Block button), by an upstream
+  (`EXTERNAL_BLOCKED_NXRA`, `EXTERNAL_BLOCKED_EDE15`), and `SPECIAL_DOMAIN` /
+  `DBBUSY` replies were therefore shown without the blocked pill, missed by
+  the "blocked only" filter and filed under top *permitted* domains. The set
+  now matches FTL's own `is_blocked()`. No migration: the status text is
+  stored as received, so existing rows are classified correctly at once.
+- **Teleporter export `HTTP 403` now names the cause.** Since FTL 6.8 the
+  sync master refuses the export to an application-password session unless
+  `webserver.api.app_sudo` is true (the archive holds password hashes).
+  Previously only replicas needed `app_sudo`, for the import. MyPi used to
+  report a bare "403 Forbidden"; the sync result and the log now say to
+  enable `app_sudo` on the master. README troubleshooting covers both cases.
+- **Gravity "already running" is no longer logged as a failure.** FTL 6.8
+  answers `POST /api/action/gravity` with `409` while a run is in progress;
+  MyPi logs that at info level and carries on instead of warning that
+  gravity failed.
+
+### Changed
+
+- Batched dependency sweep (9 Dependabot PRs): fastapi 0.162.0 → 0.165.0
+  (#167), sqlalchemy 2.1.1 → 2.1.9 (#166), pydantic 2.14.3 → 2.14.4 (#170),
+  python-multipart 0.0.32 → 0.0.34 (#168); dev/test: pytest 9.1.1 → 9.2.0
+  (#164), pytest-asyncio 1.4.0 → 1.5.0 (#160), coverage 7.16.2 → 7.17.3
+  (#161), psycopg 3.3.8 → 3.3.9 (#165), ruff 0.17.4 → 0.17.6 (#169).
+
+### Compatibility
+
+- Checked against the FTL 6.7.1 → 6.9 API changes; nothing else affects
+  MyPi: the nullable `/api/queries` cursor and the new `OTHER`/`TYPEnnn`
+  type filter are unused, `/api/search` keeps its response shape, the
+  Teleporter import reply key rename (`processed` → `files`) is ignored, and
+  the new 403 on listing or ending *other* API sessions does not apply
+  (MyPi only ends its own session).
+- Recommended on the Pi-holes: FTL ≥ 6.9, Core ≥ 6.6, Web ≥ 6.6.1 (several
+  High advisories fixed). Keep the master and replicas of a site on the same
+  versions — Core 6.5 migrates the gravity database schema and FTL 6.9
+  changes how some regex filters match.
+
+---
+
 ## [2.8.8] — 2026-11-12
 
 ### Changed

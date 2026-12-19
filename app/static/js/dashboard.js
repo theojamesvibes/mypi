@@ -105,10 +105,15 @@ function fmtChartLabel(iso, bucketMinutes, spanHours) {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+// Same set as BLOCKED_STATUSES in app/api/stats.py (FTL's own is_blocked()).
 const BLOCKED_STATUSES = new Set([
-  'GRAVITY', 'REGEX', 'BLACKLIST',
-  'EXTERNAL_BLOCKED_IP', 'EXTERNAL_BLOCKED_NULL', 'EXTERNAL_BLOCKED_NXDOMAIN',
-  'GRAVITY_CNAME', 'REGEX_CNAME', 'BLACKLIST_CNAME',
+  'GRAVITY', 'REGEX', 'DENYLIST',
+  'EXTERNAL_BLOCKED_IP', 'EXTERNAL_BLOCKED_NULL', 'EXTERNAL_BLOCKED_NXRA',
+  'EXTERNAL_BLOCKED_EDE15',
+  'GRAVITY_CNAME', 'REGEX_CNAME', 'DENYLIST_CNAME',
+  'DBBUSY', 'SPECIAL_DOMAIN',
+  // Pi-hole v5 spellings, never sent by v6
+  'BLACKLIST', 'BLACKLIST_CNAME', 'EXTERNAL_BLOCKED_NXDOMAIN',
 ]);
 
 function statusPill(status) {

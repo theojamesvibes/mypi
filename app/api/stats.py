@@ -57,10 +57,18 @@ _SELF_IP_ALIASES = frozenset({"127.0.0.1", "::1"})
 router = APIRouter(prefix="/api/stats", tags=["stats"])
 
 # Pi-hole v6 returns status as uppercase strings (e.g. "GRAVITY", "FORWARDED").
+# This is exactly the set FTL's own is_blocked() counts as blocked
+# (src/datastructure.c, checked against v6.9), so MyPi's blocked totals agree
+# with Pi-hole's. Keep app/static/js/dashboard.js BLOCKED_STATUSES in step.
 BLOCKED_STATUSES = frozenset({
-    "GRAVITY", "REGEX", "BLACKLIST",
-    "EXTERNAL_BLOCKED_IP", "EXTERNAL_BLOCKED_NULL", "EXTERNAL_BLOCKED_NXDOMAIN",
-    "GRAVITY_CNAME", "REGEX_CNAME", "BLACKLIST_CNAME",
+    "GRAVITY", "REGEX", "DENYLIST",
+    "EXTERNAL_BLOCKED_IP", "EXTERNAL_BLOCKED_NULL", "EXTERNAL_BLOCKED_NXRA",
+    "EXTERNAL_BLOCKED_EDE15",
+    "GRAVITY_CNAME", "REGEX_CNAME", "DENYLIST_CNAME",
+    "DBBUSY", "SPECIAL_DOMAIN",
+    # Pi-hole v5 spellings. FTL v6 never sends them; kept so nothing that was
+    # ever stored under these names changes sides.
+    "BLACKLIST", "BLACKLIST_CNAME", "EXTERNAL_BLOCKED_NXDOMAIN",
 })
 
 # Only gravity blocks carry an adlist `list_id` that resolves via pihole_lists;

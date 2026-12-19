@@ -1,4 +1,4 @@
-fastapi==0.162.0
+fastapi==0.165.0
 # starlette is a transitive dep of fastapi (which only constrains it to
 # >=0.46.0 with no ceiling). Pin an explicit security floor so a resolve
 # can't land on a version exposed to CVE-2026-54283 (urlencoded form-size
@@ -8,11 +8,11 @@ fastapi==0.162.0
 # ranges rejected, 100-range cap).
 starlette>=1.10.0
 uvicorn[standard]==0.54.0
-sqlalchemy[asyncio]==2.1.1
+sqlalchemy[asyncio]==2.1.9
 asyncpg==0.32.0
 alembic==1.20.1
 httpx==0.28.1
-pydantic==2.14.3
+pydantic==2.14.4
 pydantic-settings==2.16.2
 pyyaml==6.0.3
 # PyJWT replaced python-jose in 2.5.1 — we only ever use HMAC-family
@@ -21,7 +21,7 @@ pyyaml==6.0.3
 # package is already a direct dependency below (Fernet).
 PyJWT==2.15.1
 bcrypt==5.0.0
-python-multipart==0.0.32
+python-multipart==0.0.34
 jinja2==3.1.6
 apscheduler==3.11.3
 cryptography==50.0.2

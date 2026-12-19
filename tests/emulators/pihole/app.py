@@ -204,7 +204,8 @@ async def queries(
             "status": "GRAVITY" if is_blocked else "FORWARDED",
             "reply": {
                 "type": "NXDOMAIN" if is_blocked else "IP",
-                "time": 1.2 if is_blocked else 18.7,
+                # seconds, as FTL reports it (MyPi shows 1.2 / 18.7 ms)
+                "time": 0.0012 if is_blocked else 0.0187,
             },
             "dnssec": "INSECURE",
             "ede": {"code": -1, "text": ""},
