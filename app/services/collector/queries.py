@@ -3,7 +3,8 @@
 `poll_queries_for_site` is the scheduled entry point (one job per active
 site); `backfill_all_instances` runs at startup to close any gap since the
 last stored row. Both funnel rows through `_store_queries`, which dedups
-on pihole_query_id and publishes a Live-view tick per commit.
+on pihole_query_id (within the batch's time span) and publishes a Live-view
+tick per commit.
 """
 from __future__ import annotations
 
@@ -41,15 +42,25 @@ _QUERY_POLL_MAX_PAGES = 10
 
 
 async def _store_queries(instance: PiholeInstance, queries: list) -> int:
-    """Insert queries that are not already in the database. Returns count stored."""
+    """Insert queries that are not already in the database. Returns count stored.
+
+    "Already stored" is decided by Pi-hole's query id, looked up through the
+    batch's own time span: a query keeps its timestamp for life, so a stored
+    copy can only sit between the oldest and the newest timestamp of the
+    batch. That lookup runs on ix_querylog_instance_ts, the index every
+    reader uses anyway, so no second index on the id is needed (up to 2.8.10
+    there was one, and it was the largest index of the table).
+    """
     async with AsyncSessionLocal() as db:
-        pihole_ids = [q.pihole_id for q in queries if q.pihole_id]
+        id_timestamps = [q.timestamp for q in queries if q.pihole_id]
         existing_ids: set[str] = set()
-        if pihole_ids:
+        if id_timestamps:
             result = await db.execute(
                 select(QueryLog.pihole_query_id).where(
                     QueryLog.instance_id == instance.id,
-                    QueryLog.pihole_query_id.in_(pihole_ids),
+                    QueryLog.timestamp >= min(id_timestamps),
+                    QueryLog.timestamp <= max(id_timestamps),
+                    QueryLog.pihole_query_id.is_not(None),
                 )
             )
             existing_ids = {row[0] for row in result.fetchall() if row[0] is not None}

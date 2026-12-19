@@ -8,6 +8,41 @@ All notable changes to MyPi are documented here.
 
 ---
 
+## [2.8.11] — 2026-12-19
+
+### Changed
+
+- **The query log carries one index instead of four** (plus its primary
+  key). On a 60-day query log of 5.5 GB the indexes came to 6.2 GB, more
+  than the rows. Migration `0021` drops three of them:
+  - `ix_querylog_domain` (387 MB there) and `ix_querylog_client` (359 MB),
+    used 1 and 58 times in the life of that database: the domain and client
+    searches are "contains" matches, which this kind of index cannot serve.
+  - `ix_querylog_pihole_id` (2.3 GB), which only served the collector's "is
+    this query already stored?" check. That check now reads the time span of
+    the batch through `ix_querylog_instance_ts`, the index every reader uses
+    anyway. Measured on that database for a 500-row batch: 0.17 ms and 24
+    page reads, against 1.2 ms and 2,500 page reads before.
+
+  Together 3.1 GB less on that database, and three index writes fewer for
+  every stored query.
+
+### Upgrade notes
+
+- `0021` only drops indexes: no row is read or rewritten, so its duration
+  does not depend on the size of the query log. It needs a brief exclusive
+  lock on `query_logs`; no long statement on that table may be running when
+  MyPi starts.
+- **Going back to 2.8.10 or older needs `alembic downgrade 0020` first.**
+  Older versions look queries up by Pi-hole id and would read every row of a
+  Pi-hole at each poll without the index. The downgrade rebuilds the three
+  indexes, which reads the whole table three times: on a large query log
+  that is long and heavy on the disk, so time it before relying on it.
+- The remaining indexes are not rebuilt; space inside them is reused as old
+  rows pass `DATA_RETENTION_DAYS`.
+
+---
+
 ## [2.8.10] — 2026-12-19
 
 Replaces 2.8.9, which was withdrawn the day it was released.

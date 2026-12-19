@@ -398,6 +398,76 @@ async def test_poll_queries_for_paginates_backwards_on_full_pages(
     assert route.calls[3].request.url.params["until"] == "1700000024.0"
 
 
+async def test_poll_queries_for_dedupes_an_overlapping_batch(instance, respx_mock):
+    """A second batch that overlaps the first in time stores only the rows
+    that are new. The duplicate check reads the batch's own time span, so
+    the stored copies of q2 and q3 must be found through their timestamps."""
+    from app.database import AsyncSessionLocal
+    from app.models.pihole import QueryLog
+    from app.services.collector import _poll_queries_for
+
+    respx_mock.post(f"{PIHOLE}/api/auth").respond(
+        200, json={"session": {"sid": "sid"}}
+    )
+    first = {"queries": [_q("q3", 1700000003), _q("q2", 1700000002), _q("q1", 1700000001)]}
+    second = {"queries": [
+        _q("q5", 1700000005), _q("q4", 1700000004),
+        _q("q3", 1700000003), _q("q2", 1700000002),
+    ]}
+    route = respx_mock.get(f"{PIHOLE}/api/queries")
+    route.side_effect = [httpx.Response(200, json=first), httpx.Response(200, json=second)]
+
+    await _poll_queries_for(instance)
+    await _poll_queries_for(instance)
+
+    async with AsyncSessionLocal() as fresh:
+        logs = (await fresh.execute(select(QueryLog))).scalars().all()
+    assert sorted(log.pihole_query_id for log in logs) == ["q1", "q2", "q3", "q4", "q5"]
+
+
+async def test_store_queries_same_id_on_two_piholes_is_not_a_duplicate(
+    instance, db_session, site,
+):
+    """Pi-hole query ids are per Pi-hole: the same id at the same second on
+    another instance is a different query and must be stored."""
+    from app.database import AsyncSessionLocal
+    from app.models.pihole import PiholeInstance, QueryLog
+    from app.services.collector.queries import _store_queries
+    from app.services.pihole_client import PiholeQuery
+
+    other = PiholeInstance(
+        site_id=site.id, name="pihole-2", url="http://pihole2.test",
+        api_password="pw", is_active=True,
+    )
+    db_session.add(other)
+    await db_session.commit()
+    await db_session.refresh(other)
+
+    def q() -> PiholeQuery:
+        return PiholeQuery(
+            pihole_id="7", timestamp=datetime.fromtimestamp(1700000000, tz=UTC),
+            client_ip="10.0.0.1", client_name="h", query_type="A",
+            domain="x.example", status="OK", reply_type="IP", reply_time_ms=1.0,
+        )
+
+    assert await _store_queries(instance, [q()]) == 1
+    assert await _store_queries(other, [q()]) == 1
+    assert await _store_queries(instance, [q()]) == 0
+    assert await _store_queries(other, [q()]) == 0
+
+    async with AsyncSessionLocal() as fresh:
+        logs = (await fresh.execute(select(QueryLog))).scalars().all()
+    assert len(logs) == 2
+
+
+def test_query_logs_has_one_secondary_index():
+    """Guard against an index creeping back: on a 60-day query log the three
+    dropped in 2.8.11 took 3 GB and were (nearly) never used."""
+    from app.models.pihole import QueryLog
+
+    assert {ix.name for ix in QueryLog.__table__.indexes} == {"ix_querylog_instance_ts"}
+
+
 async def test_poll_queries_for_stops_when_a_full_page_makes_no_progress(
     instance, respx_mock, monkeypatch,
 ):

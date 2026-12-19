@@ -159,8 +159,8 @@ class QueryLog(Base):
     whether it was blocked, cached, or forwarded.
 
     This is the high-volume table (one row per DNS query pulled from Pi-hole);
-    the four indexes below keep the dashboard's client/domain/time filters
-    fast. Pruned by the nightly cleanup job after DATA_RETENTION_DAYS.
+    the index below (Pi-hole + time) carries every dashboard and API read
+    and the collector's duplicate check. Pruned by the nightly cleanup job after DATA_RETENTION_DAYS.
     """
     __tablename__ = "query_logs"
 
@@ -208,10 +208,12 @@ class QueryLog(Base):
         return func.coalesce(cls.reply_time_ms, cls.reply_time_s_legacy * 1000.0)
 
     __table_args__ = (
+        # The one secondary index. Every reader filters on Pi-hole + time,
+        # and the collector's duplicate check goes through it too. 2.8.11
+        # dropped three others (domain, client_ip, instance+pihole_query_id):
+        # together 3 GB on a 5.5 GB table, two of them never used because
+        # the searches are "contains" matches a btree cannot serve.
         Index("ix_querylog_instance_ts", "instance_id", "timestamp"),
-        Index("ix_querylog_domain", "domain"),
-        Index("ix_querylog_client", "client_ip"),
-        Index("ix_querylog_pihole_id", "instance_id", "pihole_query_id"),
     )
 
 
