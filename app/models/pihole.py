@@ -14,6 +14,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    PrimaryKeyConstraint,
     String,
     UniqueConstraint,
     func,
@@ -159,12 +160,14 @@ class QueryLog(Base):
     whether it was blocked, cached, or forwarded.
 
     This is the high-volume table (one row per DNS query pulled from Pi-hole);
-    the index below (Pi-hole + time) carries every dashboard and API read
-    and the collector's duplicate check. Pruned by the nightly cleanup job after DATA_RETENTION_DAYS.
+    the primary key below (Pi-hole + time + id) carries every dashboard and
+    API read and the collector's duplicate check. Pruned by the nightly cleanup job after DATA_RETENTION_DAYS.
     """
     __tablename__ = "query_logs"
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    # `id` is the row's identity for the ORM and the API. In the database the
+    # primary key is (instance_id, timestamp, id) - see __table_args__.
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False, default=uuid.uuid4)
     instance_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("pihole_instances.id", ondelete="CASCADE"), nullable=False
     )
@@ -193,6 +196,10 @@ class QueryLog(Base):
 
     instance: Mapped[PiholeInstance] = relationship("PiholeInstance", back_populates="query_logs")
 
+    # The ORM keeps identifying a row by `id` alone (it is unique on its own),
+    # whatever the database's key looks like.
+    __mapper_args__ = {"primary_key": [id]}
+
     @property
     def reply_ms(self) -> float | None:
         """Reply time in milliseconds, whichever column the row carries it in."""
@@ -208,12 +215,15 @@ class QueryLog(Base):
         return func.coalesce(cls.reply_time_ms, cls.reply_time_s_legacy * 1000.0)
 
     __table_args__ = (
-        # The one secondary index. Every reader filters on Pi-hole + time,
-        # and the collector's duplicate check goes through it too. 2.8.11
-        # dropped three others (domain, client_ip, instance+pihole_query_id):
-        # together 3 GB on a 5.5 GB table, two of them never used because
-        # the searches are "contains" matches a btree cannot serve.
-        Index("ix_querylog_instance_ts", "instance_id", "timestamp"),
+        # One index for the whole table, and it is the primary key. Every
+        # reader filters on Pi-hole + time and the collector's duplicate check
+        # does too, so the key leads with those columns; `id` (a random uuid)
+        # only makes it unique. Up to 2.8.11 there were two indexes instead,
+        # a primary key on `id` that nothing ever looked a row up by and
+        # ix_querylog_instance_ts (instance_id, timestamp): 3.1 GB on a 5.5 GB
+        # table, against 1.4 GB for this one. Earlier still (2.8.10) there
+        # were three more. Think twice before adding an index here.
+        PrimaryKeyConstraint("instance_id", "timestamp", "id", name="query_logs_pkey"),
     )
 
 

@@ -460,12 +460,29 @@ async def test_store_queries_same_id_on_two_piholes_is_not_a_duplicate(
     assert len(logs) == 2
 
 
-def test_query_logs_has_one_secondary_index():
-    """Guard against an index creeping back: on a 60-day query log the three
-    dropped in 2.8.11 took 3 GB and were (nearly) never used."""
+def test_query_logs_has_one_index_the_primary_key():
+    """Guard against an index creeping back. On a 60-day query log the table
+    once carried 6.2 GB of indexes on 5.5 GB of rows; since 2.8.12 the
+    primary key (instance_id, timestamp, id) is the only one."""
     from app.models.pihole import QueryLog
 
-    assert {ix.name for ix in QueryLog.__table__.indexes} == {"ix_querylog_instance_ts"}
+    table = QueryLog.__table__
+    assert [c.name for c in table.primary_key.columns] == ["instance_id", "timestamp", "id"]
+    assert table.primary_key.name == "query_logs_pkey"
+    assert {ix.name for ix in table.indexes} == set()
+    # The ORM still identifies a row by `id` alone.
+    assert [c.name for c in QueryLog.__mapper__.primary_key] == ["id"]
+
+
+async def test_query_logs_database_has_only_the_primary_key_index(db_session):
+    """The schema the tests run on has the same single index as production."""
+    from sqlalchemy import text
+
+    rows = (await db_session.execute(text(
+        "SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'query_logs'"
+    ))).all()
+    assert [r.indexname for r in rows] == ["query_logs_pkey"]
+    assert '(instance_id, "timestamp", id)' in rows[0].indexdef
 
 
 async def test_poll_queries_for_stops_when_a_full_page_makes_no_progress(

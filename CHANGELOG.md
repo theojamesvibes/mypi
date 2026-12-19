@@ -8,6 +8,39 @@ All notable changes to MyPi are documented here.
 
 ---
 
+## [2.8.12] — 2026-12-19
+
+### Changed
+
+- **The query log has a single index: its primary key, now
+  `(instance_id, timestamp, id)`.** After 2.8.11 two were left, the primary
+  key on `id` (a random uuid nothing ever looked a row up by) and
+  `ix_querylog_instance_ts`, which serves every read. One index on Pi-hole,
+  time and id does both jobs. Measured on a 60-day query log (24.8 million
+  rows, 5.5 GB): 3.1 GB of indexes became 1.4 GB, and with 2.8.11 the table
+  went from 6.2 GB of indexes to 1.4 GB. A stored query now writes to one
+  index, next to the previous query of the same Pi-hole, instead of also to
+  a random place in a second one.
+  The `id` column and the API are unchanged.
+
+### Upgrade notes
+
+- Migration `0022` swaps the key. The swap is a catalog change; the part
+  that takes time is building the new index, which reads every row.
+  - **Small query log:** nothing to do, the migration builds the index at
+    start-up.
+  - **Large query log:** build it before the upgrade, while MyPi runs, and
+    the migration only swaps:
+    `CREATE UNIQUE INDEX CONCURRENTLY ix_querylog_pk_build ON query_logs (instance_id, "timestamp", id);`
+    Measured on the table above (Postgres 18 at default settings, a slow
+    shared disk): 41 seconds, 3.3 GB written, MyPi collecting throughout;
+    the swap then took 0.3 seconds.
+  - A database where the key has already been swapped is left as it is.
+- 2.8.11 runs unchanged on the new schema: going back one version needs no
+  downgrade. `alembic downgrade 0021` rebuilds both old indexes.
+
+---
+
 ## [2.8.11] — 2026-12-19
 
 ### Changed
